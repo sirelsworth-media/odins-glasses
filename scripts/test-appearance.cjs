@@ -44,6 +44,16 @@ app.on('browser-window-created',(_,win)=>{
     if(await run('document.querySelectorAll(".mobCard").length')===2)break;
     await sleep(100);
    }
+   const localUrl = new URL(win.webContents.getURL());
+   const requestStatus = (requestPath, headers = {}) => new Promise((resolve, reject) => {
+    const request = require('node:http').get({hostname:localUrl.hostname,port:localUrl.port,path:requestPath,headers}, response => {response.resume();response.on('end',()=>resolve(response.statusCode));});request.on('error',reject);
+   });
+   assert.equal(await requestStatus('/'),200);
+   assert.equal(await requestStatus('/',{Host:'attacker.example'}),403);
+   assert.equal(await requestStatus('/api/monsters',{Origin:'https://attacker.example'}),403);
+   assert.equal(await requestStatus('/%ZZ'),400);
+   assert.equal(await requestStatus('/%2e%2e%2frenderer-dist-private/secret'),400);
+   assert.equal(await requestStatus('/'),200,'Malformed requests must not stop the app server');
    assert.equal(await run('document.documentElement.dataset.theme'),'aurora');
    assert.equal(await run('document.querySelectorAll(".tabs svg").length'),9);
    assert.equal(await run('document.querySelectorAll(".mobCard").length'),2);

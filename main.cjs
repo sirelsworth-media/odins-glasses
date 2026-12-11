@@ -8,7 +8,10 @@ const { configurePersistentCache } = require("./server/http.cjs");
 
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 
+const { allowedLocalRequest, rendererFile } = require("./server/local-request.cjs");
+
 let localServer;
+let localServerOrigin;
 let appearanceOrigin;
 function appearancePath() { return path.join(app.getPath('userData'), 'appearance.json'); }
 function checkAppearanceSender(event) {
@@ -68,15 +71,17 @@ function contentType(filePath) {
 function startLocalServer() {
   const rendererRoot = path.join(__dirname, "renderer-dist");
   localServer = createServer(async (request, response) => {
-    if (await handleApi(request, response)) return;
-
-    const requestUrl = new URL(request.url, "http://127.0.0.1");
-    const requestedPath = requestUrl.pathname === "/" ? "index.html" : decodeURIComponent(requestUrl.pathname.slice(1));
-    let filePath = path.resolve(rendererRoot, requestedPath);
-    if (!filePath.startsWith(path.resolve(rendererRoot))) {
-      response.writeHead(403).end("Forbidden");
+    if (!allowedLocalRequest(request, localServerOrigin)) {
+      response.writeHead(403).end('Forbidden');
       return;
     }
+    if (!rendererFile(rendererRoot, request.url)) {
+      response.writeHead(400).end('Invalid request path');
+      return;
+    }
+    if (await handleApi(request, response)) return;
+
+    let filePath = rendererFile(rendererRoot, request.url);
     if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) filePath = path.join(rendererRoot, "index.html");
     try {
       response.writeHead(200, {
@@ -94,7 +99,8 @@ function startLocalServer() {
     localServer.once("error", reject);
     localServer.listen(0, "127.0.0.1", () => {
       const address = localServer.address();
-      resolve(`http://127.0.0.1:${address.port}/`);
+      localServerOrigin = `http://127.0.0.1:${address.port}`;
+      resolve(`${localServerOrigin}/`);
     });
   });
 }
